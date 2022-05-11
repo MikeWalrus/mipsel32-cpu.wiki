@@ -1,0 +1,69 @@
+既然不同阶段的电路运行不同指令，就需要在每两个阶段之间添加一个寄存器，存储上一个阶段的结果，在下一个周期输入给下一个阶段.
+
+流水线并不能不停流动，当前阶段所需的信息还未出现时就发生了冲突，需要使发生冲突的阶段暂停，等冲突不再存在时继续流入下一个阶段.
+实现这种功能有多种方法，可以用全局的控制信号使流水线寄存器保留数据，还可以要求流水线寄存器间握手成功后才使数据正常流动，这种实现方式还可以在中间增加缓存寄存器的数目（采用 skid buffer 等），使握手信号的组合逻辑分离.
+我们选用的是最简单的添加握手信号的方法.
+
+流水线寄存器之间相互连接，每个流水线寄存器告诉其下一个阶段的流水线寄存器收到的内容是否有效(valid)，告诉上一阶段的流水线寄存器自己能否接收数据(ready).
+Ready 和 valid 构成流水线之间的握手信号.
+如果某一阶段的流水线寄存器和其后的流水线寄存器无法握手成功，则前面所有流水线寄存器的都保留原有状态.
+如果某一阶段可以接受（ready）数据，而前一阶段的数据仍未准备好，则该阶段本周期的信号为无效的状态，用置 0 的 valid 信号表示.
+流水线寄存器的内容是否有效的信息会随着该内容一起在流水线中传递.
+
+在此基础上，每个流水线寄存器都提供 ~stall~ 和 ~flush~ 的功能，stall 控制其能否接收数据，flush 可以使该寄存器下周期一定接受数据，并且通过 valid 信号来“清空”已有内容.
+
+所以流水线里面的逻辑控制流水线不用连接到流水线之间的连线中，只需要给 stall 和 flush 端口提供正确的值.
+
+#+CAPTION: pipeline_reg 模块端口
+#+ATTR_LATEX: :placement [H]
+| Name        | Direction | Width/Default Value |
+|-------------+-----------+---------------------|
+| WIDTH       | parameter |                   1 |
+| RESET       | parameter |                   0 |
+| RESET_VALUE | parameter |                   0 |
+| clk         | In        |                   1 |
+| reset       | In        |                   1 |
+| stall       | In        |                   1 |
+| flush       | In        |                   1 |
+| valid_in    | In        |                   1 |
+| allow_in    | Out       |                   1 |
+| allow_out   | In        |                   1 |
+| valid_out   | Out       |                   1 |
+| in          | In        |         [WIDTH-1:0] |
+| out         | Out       |         [WIDTH-1:0] |
+| valid       | Out       |                   1 |
+
+具体到我们的流水线寄存器的端口设计中，valid 和 valid_out 的区别在于 valid 指的是信号刚出流水线寄存器时的有效与否，可以参与本阶段的逻辑的生成，而 valid_out 是用于与下一个流水线阶段握手的信号.
+
+实例化流水线寄存器时有几个参数可以配置， ~RESET~ 为 1 时流水线寄存器将初始化成 ~RESET_VALUE~ 的值，而为 0 时没有复位的电路.
+输入信号的宽度通过参数 ~WIDTH~ 来配置，并且要与连接到 ~in~ 和 ~out~ 的信号的宽度一致.
+使用时输出的数据即为之前输入的数据，所以将想要通过流水线寄存器的信号分为两份，按同样顺序拼接起来连到 ~in~ 和 ~out~ 端口就可以保证信号正确进入下一个流水线阶段.
+
+
+#+CAPTION: pipeline_reg 模块实例化示例
+#+ATTR_LATEX: :placement [H]
+#+begin_src verilog
+pipeline_reg
+    #(.WIDTH(32 + 32)) IF_ID_reg(
+        .clk(clk),
+        .reset(reset),
+        .stall(IF_ID_reg_stall),
+        .flush(IF_ID_reg_flush),
+
+        .valid_in(IF_ID_reg_valid_in),
+        .allow_in(pre_IF_IF_reg_allow_out),
+        .valid_out(IF_ID_reg_valid_out),
+        .allow_out(IF_ID_reg_allow_out),
+        .in(
+            {
+                curr_pc_IF,
+                instruction_IF,
+            }),
+        .out(
+            {
+                curr_pc_ID,
+                instruction_ID,
+            }),
+        .valid(IF_ID_reg_valid)
+    );
+#+end_src
