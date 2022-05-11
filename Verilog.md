@@ -25,3 +25,5 @@ variable 数据类型表示的是存储数据的变量，可以在 `always` 中�
 参数还可以用于在 `generate` 语句（ `generate` 关键词可以省略）中有条件地使用模块中的逻辑，代替不必要的宏和 `` `ifdef ``.
 
 如果不清楚 Verilog 的某个具体语法，可以查阅 [Verilog 标准](https://ieeexplore.ieee.org/document/1620780/).
+
+如果没有思路，可以参考<http://fpgacpu.ca/fpga/index.html>.
