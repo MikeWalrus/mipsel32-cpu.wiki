@@ -1,0 +1,60 @@
+硬件中的计算是并行的，CPU 中的不同电路同时进行不同的计算，需要使用数据的时候则从几个结果中根据指令的功能选择正确的一个，所以数据选择器十分常用.
+我选择使用独热码作为数据选择器的选择信号，这是因为使用独热码不需要为不同选择单独设定编号，直接利用对指令译码后产生的控制信号对不同数据进行选择.
+
+数据选择器的功能虽然简单，其 Verilog 的模块接口设计方式却不那么显见.
+考虑到需要选择的信号个数和宽度都应该能够配置，我最终采取了这样的端口设计.
+
+#+CAPTION: mux_1h 模块端口
+| Name       | Direction | Width/Default Value       |
+|------------+-----------+---------------------------|
+| num_port   | parameter | 3                         |
+| data_width | parameter | 32                        |
+| select     | In        | [num_port-1:0]            |
+| in         | In        | [num_port*data_width-1:0] |
+| out        | Out       | [data_width-1:0]          |
+
+选择信号和输入信号需要按照同样的次序拼接后连入模块，通过更改参数 ~num_port~ 和 ~data_width~ 来指定信号的数量和宽度.
+实例化后类似这样：
+
+#+CAPTION: mux_1h 实例化
+#+ATTR_LATEX: :placement [H]
+#+begin_src verilog
+mux_1h #(.num_port(3), .data_width(5)) reg_write_addr_mux(
+            .select(
+                {
+                    reg_write_addr_is_rd,
+                    reg_write_addr_is_rt,
+                    reg_write_addr_is_31
+                }),
+            .in(
+                {
+                    rd,
+                    rt,
+                    5'd31
+                }
+            ),
+            .out(reg_write_addr_ID)
+        );
+#+end_src
+
+采用独热码的数据选择器内部实现较为简单，首先把独热码的每一位复制扩展成与数据等宽的掩码，再分别把这些掩码与对应的输入信号做与操作，结果是，只有要选择的数据没有变化，其他的数据变为全 0，最后把这些结果全部做或操作，得到最后的输出.
+在我的 Verilog 的实现中，也是这样先“与”后“或”，先使用带标签的 ~generate for~ 循环，对每一个输入数据覆盖掩码，再用一个 ~generate for~ 循环，循环内部用上一个循环的标签访问与操作得到的结果，把所有结果做或操作，最后的结果连接到输出端口.
+
+#+CAPTION: mux_1h 模块实现
+#+ATTR_LATEX: :placement [H]
+#+begin_src verilog
+genvar i;
+for (i = 0; i < num_port; i = i + 1) begin: and_gates
+    wire [data_width-1:0] and_result =
+        {data_width{select[i]}}
+         & in[(i+1)*data_width-1:i*data_width];
+    wire [data_width-1:0] or_result;
+end
+assign and_gates[0].or_result = and_gates[0].and_result;
+for (i = 1; i < num_port; i = i + 1) begin: g2
+    assign and_gates[i].or_result =
+        and_gates[i].and_result | and_gates[i-1].or_result;
+end
+assign out = and_gates[num_port-1].or_result;
+#+end_src
+这样实现的独热码数据选择器没有考虑到选择信号输入不符合独热码要求的情况，并没有设定不同输入之间选择的优先级，如果采用优先编码，时序会更差，而且不能带来使用上的好处.
