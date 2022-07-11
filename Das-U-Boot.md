@@ -1,0 +1,1 @@
++ https://shenki.github.io/debugging-u-boot-after-relocation/
